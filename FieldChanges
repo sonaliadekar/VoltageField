@@ -1,0 +1,123 @@
+using System;
+using System.Text.RegularExpressions;
+using TransformerCertifications;
+
+namespace TransformerCertifications
+{
+    internal static class WordTemplateHelper
+    {
+        internal static string[] RemoveFactoryImpulseTestRow(string[] fileLines)
+        {
+            string rtf = string.Join(Environment.NewLine, fileLines);
+
+            // Locate the placeholder (handles cases where Word injected RTF tags inside ITOOOO)
+            Match targetMatch = Regex.Match(rtf, @"I(?:\{[^}]*\}|\\[a-z0-9]+\s*)*T(?:\{[^}]*\}|\\[a-z0-9]+\s*)*O{4}", RegexOptions.IgnoreCase);
+            if (!targetMatch.Success)
+                return fileLines;
+
+            int targetIndex = targetMatch.Index;
+
+            // Find the nearest closing row tag AFTER the placeholder (\nestrow for nested tables, \row for standard tables)
+            Match nextRowEnd = Regex.Match(rtf.Substring(targetIndex), @"\\(nestrow|row)\b\}?\s*");
+            if (!nextRowEnd.Success)
+                return fileLines;
+
+            string rowEndTag = nextRowEnd.Groups[1].Value; // "nestrow" or "row"
+            int deleteEnd = targetIndex + nextRowEnd.Index + nextRowEnd.Length;
+
+            // Find the end of the IMMEDIATELY PRECEDING row of the same type before the placeholder
+            string beforeTarget = rtf.Substring(0, targetIndex);
+            Match prevRowEnd = Regex.Match(beforeTarget, $@"\\{rowEndTag}\b\}}?\s*", RegexOptions.RightToLeft);
+
+            int deleteStart;
+            if (prevRowEnd.Success)
+            {
+                deleteStart = prevRowEnd.Index + prevRowEnd.Length;
+            }
+            else
+            {
+                // Fallback if it is the very first row in the table
+                Match firstRowStart = Regex.Match(beforeTarget, @"\\trowd\b", RegexOptions.RightToLeft);
+                if (!firstRowStart.Success)
+                    return fileLines;
+
+                deleteStart = firstRowStart.Index;
+            }
+
+            string updatedRtf = rtf.Remove(deleteStart, deleteEnd - deleteStart);
+
+            return updatedRtf.Split(
+                new[] { Environment.NewLine },
+                StringSplitOptions.None);
+        }
+
+        internal static string[] RemoveHiPotLeakageCurrentRows(string[] fileLines)
+        {
+            string rtf = string.Join(Environment.NewLine, fileLines);
+
+            // Matches any of the 3 Hi Pot Leakage Current row tokens: HPLCOOO, HPLCPOO, HPLCOOV
+            string tokenPattern = @"H(?:\{[^}]*\}|\\[a-z0-9]+\s*)*P(?:\{[^}]*\}|\\[a-z0-9]+\s*)*L(?:\{[^}]*\}|\\[a-z0-9]+\s*)*C(?:\{[^}]*\}|\\[a-z0-9]+\s*)*(?:O{3}|P(?:\{[^}]*\}|\\[a-z0-9]+\s*)*O{2}|O{2}(?:\{[^}]*\}|\\[a-z0-9]+\s*)*V)";
+
+            rtf = RemoveMatchedRows(rtf, tokenPattern);
+
+            return rtf.Split(
+                new[] { Environment.NewLine },
+                StringSplitOptions.None);
+        }
+
+        internal static string[] RemoveInsulationResistanceRows(string[] fileLines)
+        {
+            string rtf = string.Join(Environment.NewLine, fileLines);
+
+            // Matches any of the 3 Insulation Resistance row tokens: STGR00, PTGR00, PTSR00 (and STGV00, PTGV00, PTSV00)
+            string tokenPattern = @"(?:S|P)(?:\{[^}]*\}|\\[a-z0-9]+\s*)*T(?:\{[^}]*\}|\\[a-z0-9]+\s*)*(?:G|S)(?:\{[^}]*\}|\\[a-z0-9]+\s*)*(?:R|V)(?:\{[^}]*\}|\\[a-z0-9]+\s*)*0{2}";
+
+            rtf = RemoveMatchedRows(rtf, tokenPattern);
+
+            return rtf.Split(
+                new[] { Environment.NewLine },
+                StringSplitOptions.None);
+        }
+
+        private static string RemoveMatchedRows(string rtf, string tokenPattern)
+        {
+            while (true)
+            {
+                Match targetMatch = Regex.Match(rtf, tokenPattern, RegexOptions.IgnoreCase);
+                if (!targetMatch.Success)
+                    break;
+
+                int targetIndex = targetMatch.Index;
+
+                Match nextRowEnd = Regex.Match(rtf.Substring(targetIndex), @"\\(nestrow|row)\b\}?\s*");
+                if (!nextRowEnd.Success)
+                    break;
+
+                string rowEndTag = nextRowEnd.Groups[1].Value;
+                int deleteEnd = targetIndex + nextRowEnd.Index + nextRowEnd.Length;
+
+                string beforeTarget = rtf.Substring(0, targetIndex);
+                Match prevRowEnd = Regex.Match(beforeTarget, $@"\\{rowEndTag}\b\}}?\s*", RegexOptions.RightToLeft);
+
+                int deleteStart;
+                if (prevRowEnd.Success)
+                {
+                    deleteStart = prevRowEnd.Index + prevRowEnd.Length;
+                }
+                else
+                {
+                    Match firstRowStart = Regex.Match(beforeTarget, @"\\trowd\b", RegexOptions.RightToLeft);
+                    if (!firstRowStart.Success)
+                        break;
+
+                    deleteStart = firstRowStart.Index;
+                }
+
+                rtf = rtf.Remove(deleteStart, deleteEnd - deleteStart);
+            }
+
+            return rtf;
+        }
+    }
+}
+
